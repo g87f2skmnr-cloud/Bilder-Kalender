@@ -1,0 +1,36 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#1f4d3a"><link rel="stylesheet" href="style.css">
+<title>Familienkalender</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<header><h1 id="title">Familienkalender</h1><p>Jeden Monat neue Bilder von uns</p></header>
+<main><nav id="nav"></nav><div id="list">Bilder werden geladen …</div></main>
+<script src="common.js"></script><script>
+let shown,current;
+async function show(key,m,photos){
+ current=m;$('#title').textContent=monthName(m);
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
+ $('#list').textContent='';
+ for(const p of photos){
+  const f=document.createElement('figure'),i=document.createElement('img'),c=document.createElement('figcaption');
+  i.alt=p.t||'Familienfoto';c.textContent=p.t||'';f.append(i,c);$('#list').append(f);
+  fetch('fotos/'+p.f).then(r=>r.arrayBuffer()).then(a=>dec(key,new Uint8Array(a)))
+   .then(d=>i.src=URL.createObjectURL(new Blob([d],{type:'image/jpeg'}))).catch(()=>c.textContent='Bild kommt gleich. Bitte später neu öffnen.');
+ }
+}
+async function load(){
+ let k=keyFromHash(location.hash);
+ try{if(k)localStorage.k=k;else k=localStorage.k}catch(e){}
+ if(!k){$('#list').textContent='Bitte öffne einmal den Familienlink, den du bekommen hast.';return}
+ try{
+  const r=await fetch('data.bin?'+Date.now(),{cache:'no-store'});
+  if(!r.ok){$('#list').textContent='Noch sind keine Bilder da.';return}
+  const raw=await r.text(),key=await getKey(k);
+  const data=JSON.parse(new TextDecoder().decode(await dec(key,unb64(raw))));
+  const months=Object.keys(data).filter(m=>m<=thisMonth()&&data[m].length).sort();
+  const stamp=raw+thisMonth();if(stamp===shown)return;shown=stamp;
+  $('#nav').textContent='';
+  if(!months.length){$('#list').textContent='Die ersten Bilder erscheinen bald.';return}
+  for(const m of [...months].reverse()){const b=document.createElement('button');b.textContent=monthName(m);b.dataset.m=m;b.onclick=()=>show(key,m,data[m]);$('#nav').append(b)}
+  const m=months.at(-1);show(key,m,data[m]);
+ }catch(e){$('#list').textContent='Laden fehlgeschlagen. Prüfe das Internet oder öffne den Familienlink erneut.'}
+}
+load();document.addEventListener('visibilitychange',()=>document.hidden||load());
+</script>

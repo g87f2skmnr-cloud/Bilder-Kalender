@@ -1,0 +1,67 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#1f4d3a"><link rel="stylesheet" href="style.css">
+<title>Bilder hochladen</title>
+<header><h1>Bilder hochladen</h1><p>Nur für dich</p></header>
+<main>
+<section id="setup">
+<label>Dein GitHub-Schlüssel (Token)<input id="tok" type="password"></label>
+<label>Familienlink (beim ersten Mal leer lassen)<input id="link"></label>
+<button class="go" id="start">Anmelden</button></section>
+<section id="work" hidden>
+<label>Familienlink zum Verschicken<input id="fam" readonly></label>
+<label>Monat<input id="month" type="month"></label>
+<label>Bilder<input id="files" type="file" accept="image/*" multiple></label>
+<label>Bildunterschrift (optional)<input id="cap"></label>
+<button class="go" id="up">Hochladen</button></section>
+<p id="msg" role="status"></p><div id="list"></div></main>
+<script src="common.js"></script><script>
+const first=location.pathname.split('/')[1]||'';
+const repo=first&&!first.endsWith('.html')?first:location.hostname;
+const API=`https://api.github.com/repos/${location.hostname.split('.')[0]}/${repo}/contents/`;
+let token,key,data={},sha;
+const say=t=>$('#msg').textContent=t;
+const gh=(p,o={})=>fetch(API+p,{cache:'no-store',...o,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}});
+async function put(p,bytes,s){const r=await gh(p,{method:'PUT',body:JSON.stringify({message:'Update',content:b64(bytes),sha:s})});
+ if(!r.ok)throw Error('GitHub-Fehler '+r.status);return (await r.json()).content.sha}
+async function save(){const e=await enc(key,new TextEncoder().encode(JSON.stringify(data)));
+ sha=await put('data.bin',new TextEncoder().encode(b64(e)),sha)}
+async function start(){
+ token=$('#tok').value.trim()||localStorage.tok;
+ let k=keyFromHash($('#link').value)||localStorage.k;
+ const r=await gh('data.bin');
+ if(!r.ok&&r.status!==404)return say('Anmeldung fehlgeschlagen. Prüfe den Token.');
+ if(r.ok){
+  if(!k)return say('Bitte zusätzlich den Familienlink einfügen.');
+  const j=await r.json();sha=j.sha;
+  try{data=JSON.parse(new TextDecoder().decode(await dec(await getKey(k),unb64(atob(j.content.replace(/\s/g,''))))))}catch(e){return say('Dieser Familienlink passt nicht.')}
+ }
+ k=k||b64(crypto.getRandomValues(new Uint8Array(32))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+ key=await getKey(k);
+ try{if(!r.ok)await save()}catch(e){return say('Speichern nicht möglich. Hat der Token Schreibrechte?')}
+ localStorage.tok=token;localStorage.k=k;
+ $('#fam').value=new URL('./',location.href).href+'#k='+k;
+ $('#setup').hidden=true;$('#work').hidden=false;$('#month').value=thisMonth();say('');render();
+}
+function render(){const m=$('#month').value;$('#list').textContent='';
+ (data[m]||[]).forEach((p,n)=>{const b=document.createElement('button');b.textContent=`Bild ${n+1} löschen ${p.t||''}`;
+  const f=document.createElement('figure'),i=document.createElement('img');f.append(i,b);$('#list').append(f);
+  gh('fotos/'+p.f).then(r=>r.json()).then(async j=>{const g=await (await fetch(j.download_url)).arrayBuffer();i.src=URL.createObjectURL(new Blob([await dec(key,new Uint8Array(g))]))}).catch(()=>{});
+  b.onclick=async()=>{if(!confirm('Dieses Bild löschen?'))return;
+   try{data[m].splice(n,1);await save();const j=await (await gh('fotos/'+p.f)).json();
+   await gh('fotos/'+p.f,{method:'DELETE',body:JSON.stringify({message:'Delete',sha:j.sha})});say('Gelöscht.')}catch(e){say(e.message+'. Seite neu laden.')}render()}});
+}
+async function shrink(file){const img=await createImageBitmap(file,{imageOrientation:'from-image'});
+ const s=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
+ c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));return new Uint8Array(await blob.arrayBuffer())}
+$('#up').onclick=async()=>{const m=$('#month').value,files=[...$('#files').files];
+ if(!m||!files.length)return say('Wähle einen Monat und mindestens ein Bild.');
+ $('#up').disabled=true;
+ try{let n=0;for(const file of files){say(`Lade Bild ${++n} von ${files.length} hoch …`);
+   const name=crypto.randomUUID()+'.bin';await put('fotos/'+name,await enc(key,await shrink(file)));
+   (data[m]=data[m]||[]).push({f:name,t:$('#cap').value.trim()});await save()}
+  say('Hochgeladen. In etwa 1 bis 2 Minuten sieht es die Familie.');$('#files').value='';$('#cap').value=''}
+ catch(e){say('Fehler: '+e.message+'. Seite neu laden und erneut versuchen.')}
+ $('#up').disabled=false;render()};
+$('#start').onclick=start;$('#month').onchange=render;
+if(localStorage.tok)start();
+</script>
